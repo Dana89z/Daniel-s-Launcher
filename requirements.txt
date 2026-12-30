@@ -1,0 +1,10 @@
+pywebview==6.2.1
+pythonnet==3.2.1
+bottle==0.13.5
+requests==2.32.5
+psutil==7.2.2
+pillow==12.2.0
+pystray==0.19.5
+gdown==6.4.2
+minecraft-launcher-lib==8.0
+cryptography==48.0.0
