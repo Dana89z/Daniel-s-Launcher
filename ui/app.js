@@ -4433,10 +4433,10 @@ async function openCrashReportViewer(crashMeta) {
   root.innerHTML = `
     <div class="modal-box wide" style="max-width:860px;">
       <div class="modal-header">
-        <h2>Cargando crash report...</h2>
+        <h2>Loading crash report...</h2>
         <button class="icon-circle-btn" id="crv-x">✕</button>
       </div>
-      <div class="modal-body"><div class="empty-state">Leyendo archivo...</div></div>
+      <div class="modal-body"><div class="empty-state">Reading file...</div></div>
     </div>
   `;
   const xEl = document.getElementById("crv-x");
@@ -4448,7 +4448,7 @@ async function openCrashReportViewer(crashMeta) {
   const full = await safeCall(() => api().get_crash_report(crashMeta.id), "Failed to load crash report");
   if (!state.crashDialogOpen || root.classList.contains("hidden")) return;
   const data = full || crashMeta;
-  const content = String(data.content || "No hay contenido de log disponible.");
+  const content = String(data.content || "No log content available.");
   const errLineRe = /(exception|error|caused by|description:|fatal|incompatible|missing)/i;
   const linesHtml = content
     .split(/\r?\n/)
@@ -4471,14 +4471,14 @@ async function openCrashReportViewer(crashMeta) {
             : ""
         }
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-          <button class="btn btn-primary btn-sm" id="crv-copy">Copiar crash report</button>
-          ${data.has_file ? `<button class="btn btn-secondary btn-sm" id="crv-open-file">Abrir archivo</button>` : ""}
-          <button class="btn btn-secondary btn-sm" id="crv-open-folder">Abrir carpeta</button>
+          <button class="btn btn-primary btn-sm" id="crv-copy">Copy crash report</button>
+          ${data.has_file ? `<button class="btn btn-secondary btn-sm" id="crv-open-file">Open file</button>` : ""}
+          <button class="btn btn-secondary btn-sm" id="crv-open-folder">Open folder</button>
         </div>
         <div class="log-box" id="crv-log-box" style="max-height:55vh;overflow:auto;user-select:text;">${linesHtml}</div>
       </div>
       <div class="modal-footer">
-        <button class="btn btn-secondary" id="crv-close-btn">Cerrar</button>
+        <button class="btn btn-secondary" id="crv-close-btn">Close</button>
       </div>
     </div>
   `;
@@ -4489,7 +4489,7 @@ async function openCrashReportViewer(crashMeta) {
   document.getElementById("crv-close-btn").onclick = closeDialog;
   document.getElementById("crv-copy").onclick = async () => {
     await copyTextToClipboard(content);
-    toast("Crash report copiado al portapapeles");
+    toast("Crash report copied");
   };
   const openFileBtn = document.getElementById("crv-open-file");
   if (openFileBtn) {
@@ -4515,12 +4515,12 @@ function processNextCrashAlert() {
   root.innerHTML = `
     <div class="modal-box" style="max-width:500px;">
       <div class="modal-header">
-        <h2>⚠️ El juego ha crasheado</h2>
+        <h2>The game crashed</h2>
         <button class="icon-circle-btn" id="crash-x">✕</button>
       </div>
       <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
         <p style="font-size:13.5px;color:var(--text-secondary);line-height:1.5;margin:0;">
-          La instancia <strong>${esc(c.instance)}</strong> (${esc(c.version_id)}) se cerró inesperadamente (código de salida: <strong>${esc(c.exit_code)}</strong>).
+          <strong>${esc(c.instance)}</strong> (${esc(c.version_id)}) closed unexpectedly (exit code <strong>${esc(c.exit_code)}</strong>).
         </p>
         ${
           c.summary
@@ -4528,12 +4528,12 @@ function processNextCrashAlert() {
             : ""
         }
         <p style="font-size:13.5px;color:var(--text-primary);font-weight:600;margin:0;">
-          ¿Quieres ver el crash report?
+          Do you want to see the crash report?
         </p>
       </div>
       <div class="modal-footer">
-        <button class="btn btn-secondary" id="crash-close">Cerrar</button>
-        <button class="btn btn-danger" id="crash-view">Ver crash report</button>
+        <button class="btn btn-secondary" id="crash-close">Close</button>
+        <button class="btn btn-danger" id="crash-view">View crash report</button>
       </div>
     </div>
   `;
@@ -6463,8 +6463,59 @@ async function initApp() {
   navigate({ view: "home" }, true);
   setTimeout(() => ensureMcVersionsLoaded(), 300);
   pollLoop();
-  setTimeout(askAutostartOnce, 4000);
+  showWhatsNewOnce().then(() => setTimeout(askAutostartOnce, 4000));
   setTimeout(() => safeCall(() => api().pack_check_all(), "Pack check failed").then(() => pollLoop()), 2500);
+}
+
+const WHATS_NEW = {
+  version: "2.0.0",
+  items: [
+    ["Complete rebuild", "New interface, plus a lot of fixes, including the black screen and the missing icon."],
+    ["Shared servers", "Anybody can host a server someone else shared with them. It uses your own playit and helps you set it up. Servers are shared through a Discord webhook."],
+    ["Join in one click", "Shared servers that are online show up on Home. The launcher updates the modpack and connects you."],
+    ["Modpack codes", "Share a modpack by sending a code. Your friends just paste it."],
+    ["Modpacks update by themselves", "When the owner publishes changes, everyone who has the pack gets them before playing."],
+    ["Undo a mod update", "If an update breaks the game, open the instance and press \"Undo last update\"."],
+    ["Automatic world backups", "When you close the game, the worlds you played are saved. The last 3 copies are in the Worlds tab."],
+    ["And more", "You can cancel downloads, and if a modpack has files that can't be downloaded you'll see which ones."]
+  ]
+};
+
+async function showWhatsNewOnce() {
+  const version = (state.sysInfo || {}).launcher_version;
+  if (!version || !state.settings || state.settings.last_seen_version === version) return;
+  const firstRun = !state.settings.last_seen_version && !state.instances.length;
+  await safeCall(() => api().save_settings({ last_seen_version: version }), "Save failed");
+  if (firstRun || WHATS_NEW.version !== version) return;
+  await new Promise((resolve) => {
+    const root = document.getElementById("dialog-root");
+    const close = () => {
+      closeDialog();
+      resolve();
+    };
+    root.classList.remove("hidden");
+    root.innerHTML = `
+      <div class="modal-box" style="max-width:520px;">
+        <div class="modal-header">
+          <h2>What's new in ${esc(version)}</h2>
+          <button class="icon-circle-btn" id="dlg-x" aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body" style="display:flex;flex-direction:column;gap:14px;">
+          ${WHATS_NEW.items
+            .map(([title, text]) => `<div><strong style="font-size:13.5px;">${esc(title)}</strong><div style="font-size:13px;color:var(--text-secondary);line-height:1.45;margin-top:2px;">${esc(text)}</div></div>`)
+            .join("")}
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-primary" id="dlg-ok">Got it</button>
+        </div>
+      </div>
+    `;
+    root.onclick = (e) => {
+      if (e.target === root) close();
+    };
+    document.getElementById("dlg-x").onclick = close;
+    document.getElementById("dlg-ok").onclick = close;
+  });
 }
 
 async function askAutostartOnce() {
