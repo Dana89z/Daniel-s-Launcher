@@ -7,6 +7,34 @@ from app_log import swallowed as log_swallowed
 
 from .constants import tlauncher_versions_folder
 
+OLDEST_WORKING_FORGE = (1, 7, 10)
+LOG4J_SAFE_CONFIG = """<?xml version="1.0" encoding="UTF-8"?>
+<Configuration status="WARN">
+    <Appenders>
+        <Console name="SysOut" target="SYSTEM_OUT">
+            <PatternLayout pattern="[%d{HH:mm:ss}] [%t/%level]: {MSG}%n" />
+        </Console>
+        <RollingRandomAccessFile name="File" fileName="logs/latest.log" filePattern="logs/%d{yyyy-MM-dd}-%i.log.gz">
+            <PatternLayout pattern="[%d{HH:mm:ss}] [%t/%level]: {MSG}%n" />
+            <Policies>
+                <TimeBasedTriggeringPolicy />
+                <OnStartupTriggeringPolicy />
+            </Policies>
+        </RollingRandomAccessFile>
+    </Appenders>
+    <Loggers>
+        <Root level="info">
+            <filters>
+                <MarkerFilter marker="NETWORK_PACKETS" onMatch="DENY" onMismatch="NEUTRAL" />
+                <RegexFilter regex="(?s).*\\$\\{[^}]*\\}.*" onMatch="DENY" onMismatch="NEUTRAL" />
+            </filters>
+            <AppenderRef ref="SysOut" />
+            <AppenderRef ref="File" />
+        </Root>
+    </Loggers>
+</Configuration>
+"""
+
 
 class VersionsMixin:
     def _infer_loader_and_mc(self, version_id, datos):
@@ -176,6 +204,19 @@ class VersionsMixin:
         patch = parts[2] if len(parts) > 2 else 0
         return (major, minor, patch)
 
+    def _log4shell_args(self, mc_ver):
+        ver = self._parse_mc_tuple(mc_ver)
+        if ver < (1, 7, 0) or ver > (1, 18, 0):
+            return []
+        if ver >= (1, 17, 0):
+            return ["-Dlog4j2.formatMsgNoLookups=true"]
+        old = ver < (1, 12, 0)
+        path = os.path.join(self._app_dir, "assets", "log_configs", f"safe-{'1.7' if old else '1.12'}.xml")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(LOG4J_SAFE_CONFIG.replace("{MSG}", r"%replace{%msg}{\u00a7.}{}" if old else r"%replace{%msg{nolookups}}{\u00a7.}{}"))
+        return [f"-Dlog4j.configurationFile={path}"]
+
     def get_mc_versions(self, include_snapshots=False):
         key = f"mc_vers_{bool(include_snapshots)}"
         if key in self._cache:
@@ -215,6 +256,8 @@ class VersionsMixin:
         try:
             ml = mll.mod_loader.get_mod_loader(lid)
             raw_sup = ml.get_minecraft_versions(stable_only=not inc)
+            if lid == "forge":
+                raw_sup = [v for v in raw_sup if self._parse_mc_tuple(v) >= OLDEST_WORKING_FORGE]
             sup_set = set()
             for v in raw_sup:
                 sv = str(v)

@@ -10,7 +10,7 @@ import requests
 from app_log import log
 from release_signing import verify_manifest
 
-CURRENT_VERSION = "2.0.0"
+CURRENT_VERSION = "2.1.0"
 RELEASE_REPO = "Dana89z/Daniel-s-Launcher"
 RELEASE_ASSET_NAME = "DanielsLauncher.exe"
 USER_AGENT = f"DanielsLauncher/{CURRENT_VERSION} (+https://github.com/{RELEASE_REPO})"

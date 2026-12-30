@@ -236,6 +236,17 @@ def updater_relanza():
         with patched(u,is_compiled_binary=lambda:True,get_real_executable_path=lambda:J(app,"L.exe"),find_update=lambda:{"version":"9"},install_update=lambda *x:ok,relaunch=lambda e,x:got.append(x)), patched(sys,argv=["L.exe"]+args):
             u.check_and_apply_update(lambda v,job:job(None))
         assert (got[0] if got else None)==want,(args,ok,got)
+@t
+def log4shell_parcheado():
+    f=a._log4shell_args
+    assert f("1.6.4")==[] and f("1.18.1")==[] and f("26.4")==[] and "NoLookups" in f("1.17.1")[0] and "NoLookups" in f("1.18")[0]
+    for v,nl in [("1.7.10",False),("1.8.9",False),("1.12.2",True),("1.16.5",True)]:
+        x=rd(f(v)[0].split("=",1)[1]).decode(); assert ("nolookups" in x)==nl and "{MSG}" not in x and r"\$\{[^}]*\}" in x
+@t
+def forge_viejo_en_la_lista():
+    class ML: get_minecraft_versions=staticmethod(lambda **k:["1.5.2","1.7.2","1.7.10","1.12.2","1.20.1"])
+    a._cache["mc_vers_False"]=["1.20.1","1.12.2","1.7.10","1.7.2","1.5.2"]; a._cache.pop("sup_mc_forge_False",None)
+    with patched(__import__("minecraft_launcher_lib").mod_loader,get_mod_loader=lambda l:ML): assert a.get_supported_mc_versions("forge")==["1.20.1","1.12.2","1.7.10"]
 for r in res: print(*r)
 bad=sum(r[0]=="FAIL" for r in res); print(f"{len(res)-bad}/{len(res)} OK")
 sys.stdout.flush(); shutil.rmtree(app,ignore_errors=True); os._exit(1 if bad else 0)

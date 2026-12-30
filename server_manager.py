@@ -1060,12 +1060,12 @@ class ServerManager:
 
     def _build_server_launch_cmd(self, sdir, meta, java_exe):
         mem = int(meta.get("memory_mb") or 4096)
-        extra_args = []
+        extra_args = self.api._log4shell_args(meta.get("mc_version"))
         if str(meta.get("jvm_args") or "").strip():
             try:
-                extra_args = shlex.split(str(meta["jvm_args"]))
+                extra_args += shlex.split(str(meta["jvm_args"]))
             except Exception:
-                extra_args = str(meta["jvm_args"]).split()
+                extra_args += str(meta["jvm_args"]).split()
 
         win_args = glob.glob(os.path.join(sdir, "libraries", "**", "win_args.txt"), recursive=True)
         if win_args:

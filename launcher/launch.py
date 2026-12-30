@@ -106,7 +106,7 @@ class LaunchMixin:
             win_w = int(global_cfg.get("window_width") or 854)
             win_h = int(global_cfg.get("window_height") or 480)
 
-        jvm_args = [f"-Xmx{memory_mb}M"]
+        jvm_args = [f"-Xmx{memory_mb}M"] + self._log4shell_args(mc_ver)
         if java_args_str.strip():
             try:
                 jvm_args.extend(shlex.split(java_args_str))

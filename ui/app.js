@@ -750,6 +750,11 @@ function ensureMcVersionsLoaded() {
     });
 }
 
+function oldVersionsHint(loader) {
+  if (loader === "forge" || loader === "vanilla") return "";
+  return `<button class="btn btn-secondary btn-sm" data-old-forge style="margin-top:8px;">Looking for 1.12.2, 1.8.9 or 1.7.10? Switch to Forge</button>`;
+}
+
 async function loadSupportedMcVersions(loaderId, includeSnapshots) {
   const lid = String(loaderId || "vanilla").toLowerCase();
   const inc = Boolean(includeSnapshots);
@@ -4595,6 +4600,7 @@ function openEditVersionModal(inst, onUpdated) {
             <select id="ev-ver" class="select">
               ${list.map((v) => `<option value="${esc(v)}" ${selVer === v ? "selected" : ""}>${esc(v)}</option>`).join("")}
             </select>
+            ${oldVersionsHint(selLoader)}
           </div>
         </div>
         <div class="modal-footer">
@@ -4614,6 +4620,15 @@ function openEditVersionModal(inst, onUpdated) {
         refreshSupportedAndRender();
       };
     });
+    const oldForgeBtn = root.querySelector("[data-old-forge]");
+    if (oldForgeBtn) {
+      oldForgeBtn.onclick = () => {
+        selLoader = "forge";
+        selVer = "1.12.2";
+        verSearch = "";
+        refreshSupportedAndRender();
+      };
+    }
     document.getElementById("ev-snaps").onchange = (e) => {
       showSnaps = !!e.target.checked;
       refreshSupportedAndRender();
@@ -4954,6 +4969,7 @@ function openCreateModal(initialStep = "step1") {
             <select id="cm-ver" class="select">
               ${availableVers.map((v) => `<option value="${esc(v)}" ${cState.mc_version === v ? "selected" : ""}>${esc(v)}</option>`).join("")}
             </select>
+            ${oldVersionsHint(cState.loader)}
           </div>
 
           ${
@@ -5019,6 +5035,16 @@ function openCreateModal(initialStep = "step1") {
           refreshSupported();
         };
       });
+      const oldForgeBtn = document.querySelector("[data-old-forge]");
+      if (oldForgeBtn) {
+        oldForgeBtn.onclick = () => {
+          cState.loader = "forge";
+          cState.loader_version = "stable";
+          cState.mc_version = "1.12.2";
+          cState.ver_search = "";
+          refreshSupported();
+        };
+      }
       document.getElementById("cm-show-snaps").onchange = (e) => {
         cState.show_snapshots = !!e.target.checked;
         cState.supported_vers = null;
@@ -6468,8 +6494,10 @@ async function initApp() {
 }
 
 const WHATS_NEW = {
-  version: "2.0.0",
+  version: "2.1.0",
   items: [
+    ["Older Minecraft versions", "Play 1.12.2, 1.8.9, 1.7.10 and more with mods. When you create an instance, press \"Switch to Forge\"."],
+    ["Safer old versions", "Fixed a known security hole (Log4Shell) in Minecraft 1.7 to 1.18, both in the game and in servers."],
     ["Complete rebuild", "New interface, plus a lot of fixes, including the black screen and the missing icon."],
     ["Shared servers", "Anybody can host a server someone else shared with them. It uses your own playit and helps you set it up. Servers are shared through a Discord webhook."],
     ["Join in one click", "Shared servers that are online show up on Home. The launcher updates the modpack and connects you."],
