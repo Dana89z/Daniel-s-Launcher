@@ -28,10 +28,13 @@ class LaunchMixin:
         lines = []
         if os.path.exists(opts_path):
             try:
-                with open(opts_path, "r", encoding="utf-8") as f:
-                    lines = f.read().splitlines()
-            except Exception:
-                lines = []
+                with open(opts_path, "r", encoding="utf-8", errors="surrogateescape") as f:
+                    lines = f.read().split("\n")
+            except OSError:
+                log_swallowed(f"Could not read {opts_path}", expected=False)
+                return
+            if lines and not lines[-1]:
+                lines.pop()
         val_str = "true" if fullscreen_val else "false"
         replaced = False
         new_lines = []
@@ -43,7 +46,7 @@ class LaunchMixin:
                 new_lines.append(line)
         if not replaced:
             new_lines.append(f"fullscreen:{val_str}")
-        with open(opts_path, "w", encoding="utf-8") as f:
+        with open(opts_path, "w", encoding="utf-8", errors="surrogateescape") as f:
             f.write("\n".join(new_lines) + "\n")
 
     def _substitute_vars(self, cmd, inst_name, inst_dir):
@@ -158,6 +161,9 @@ class LaunchMixin:
                         env[k.strip()] = v.strip()
 
         with self._lock:
+            if name in self._launching or name in self._running_procs:
+                return {"ok": False, "error": "Already starting"}
+            self._launching.add(name)
             self._logs[name] = deque(maxlen=600)
             self._manually_stopped.discard(name)
 
@@ -197,6 +203,7 @@ class LaunchMixin:
                 with self._lock:
                     self._running_procs[name] = proc
                     self._running_started[name] = start_ts
+                    self._launching.discard(name)
                 self._notify_rpc()
 
                 detected_crash_path = ""
@@ -236,9 +243,10 @@ class LaunchMixin:
                 self._notify_rpc()
 
                 latest = self._read_json(cfg_path, {})
-                latest["play_time_sec"] = int(latest.get("play_time_sec", 0)) + elapsed
-                latest["last_played"] = int(time.time())
-                self._write_json(cfg_path, latest)
+                if latest:
+                    latest["play_time_sec"] = int(latest.get("play_time_sec", 0)) + elapsed
+                    latest["last_played"] = int(time.time())
+                    self._write_json(cfg_path, latest)
                 append_log(f"[Launcher] Process exited with code {proc.returncode}")
                 self._pack_after_exit(name)
 
@@ -247,8 +255,13 @@ class LaunchMixin:
                     detected_crash_path = new_crash_file
                 if not was_manual and (proc.returncode != 0 or saw_crash_marker or bool(new_crash_file)):
                     self._record_crash(name, version_id, inst_dir, start_ts, proc.returncode, detected_path=detected_crash_path)
+                try:
+                    self._auto_backup_worlds(name, start_ts)
+                except Exception:
+                    log_swallowed(f"Automatic world backup failed for {name}", expected=False)
             except Exception as e:
                 with self._lock:
+                    self._launching.discard(name)
                     self._running_procs.pop(name, None)
                     self._running_started.pop(name, None)
                     was_manual = name in self._manually_stopped

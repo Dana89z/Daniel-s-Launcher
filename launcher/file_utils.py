@@ -10,6 +10,7 @@ from app_log import swallowed as log_swallowed
 from updater import USER_AGENT
 
 from .constants import JUNK_NAMES
+from .core import TaskCancelled
 
 
 class HashMismatchError(ValueError):
@@ -156,6 +157,8 @@ class FileUtilsMixin:
                         os.remove(part_path)
                     except Exception:
                         pass
+                if isinstance(e, TaskCancelled):
+                    raise
                 if attempt < retries - 1:
                     time.sleep(0.6 * (attempt + 1))
         if last_err:

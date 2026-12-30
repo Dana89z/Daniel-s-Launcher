@@ -200,6 +200,8 @@ class SystemMixin:
         if os.path.exists(self._temp_dir):
             for item in os.listdir(self._temp_dir):
                 p = os.path.join(self._temp_dir, item)
+                if item == "shared_session.json" or (item.startswith(".") and os.path.isdir(p)):
+                    continue
                 if os.path.isdir(p):
                     shutil.rmtree(p, ignore_errors=True)
                 else:

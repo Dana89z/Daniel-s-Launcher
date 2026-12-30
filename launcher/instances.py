@@ -98,7 +98,7 @@ class InstancesMixin:
         if os.path.exists(inst_dir):
             return {"ok": False, "error": f"Instance '{name}' already exists"}
 
-        tid = self._create_task(name)
+        tid = self._create_task(name, cancellable=True)
 
         def worker():
             try:
@@ -211,7 +211,7 @@ class InstancesMixin:
             if name in self._running_procs:
                 return {"ok": False, "error": "Stop instance before renaming"}
             new_dir = self._instance_path(new_name)
-            if os.path.exists(new_dir):
+            if os.path.exists(new_dir) and os.path.normcase(new_dir) != os.path.normcase(inst_dir):
                 return {"ok": False, "error": "Target name already exists"}
             os.rename(inst_dir, new_dir)
             inst_dir = new_dir

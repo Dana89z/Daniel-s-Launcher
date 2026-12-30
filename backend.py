@@ -60,6 +60,7 @@ class LauncherAPI(
         self._tasks = {}
         self._running_procs = {}
         self._running_started = {}
+        self._launching = set()
         self._logs = {}
         self._manually_stopped = set()
         self._pending_crashes = []

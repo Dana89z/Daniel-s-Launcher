@@ -42,6 +42,8 @@ class CrashesMixin:
             "unsupportedclassversionerror",
             "fatal",
         )
+        noise = ("/warn]", "/info]", "/debug]", "/trace]")
+        fallback = ""
         for raw_line in text.splitlines():
             line = raw_line.strip()
             if not line:
@@ -52,9 +54,13 @@ class CrashesMixin:
             low = line.lower()
             if not exc and any(k in low for k in err_kw):
                 if not line.startswith("at ") and "crash report" not in low:
-                    exc = line
+                    if any(n in low for n in noise):
+                        fallback = fallback or line
+                    else:
+                        exc = line
             if desc and exc:
                 break
+        exc = exc or fallback
         if desc and exc:
             combined = f"{desc} — {exc}"
         else:
@@ -122,7 +128,7 @@ class CrashesMixin:
         )
         if error_msg and not content:
             content = error_msg
-        summary = self._extract_crash_summary(content) or error_msg or f"El juego se cerró inesperadamente (código {signed_rc})"
+        summary = self._extract_crash_summary(content) or error_msg or f"The game closed unexpectedly (code {signed_rc})"
         cid = uuid.uuid4().hex[:10]
         rec = {
             "id": cid,

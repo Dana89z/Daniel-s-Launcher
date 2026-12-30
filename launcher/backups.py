@@ -3,13 +3,46 @@ import re
 import shutil
 import threading
 import time
+import uuid
 import zipfile
 
 from app_log import swallowed as log_swallowed
 
 
+AUTO_BACKUPS_KEPT = 3
+AUTO_BACKUP_FREE_BYTES = 2 * 1024 ** 3
+
+
 class BackupsMixin:
-    def _register_backup(self, filename, backup_type, instance_name, world_name=""):
+    def _zip_files(self, out_zip, base_dir, files):
+        part = out_zip + ".part"
+        try:
+            with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as z:
+                for full in files:
+                    if os.path.basename(full) != "session.lock":
+                        z.write(self._win_long_path(full), os.path.relpath(full, base_dir))
+            os.replace(part, out_zip)
+        finally:
+            if os.path.exists(part):
+                os.remove(part)
+
+    def _replace_dir(self, src, dst):
+        os.makedirs(self._temp_dir, exist_ok=True)
+        old = os.path.join(self._temp_dir, ".old-" + uuid.uuid4().hex[:8])
+        had_old = os.path.isdir(dst)
+        if had_old:
+            os.rename(dst, old)
+        try:
+            shutil.copytree(src, dst, ignore=shutil.ignore_patterns("session.lock"))
+        except Exception:
+            shutil.rmtree(dst, ignore_errors=True)
+            if had_old:
+                os.rename(old, dst)
+            raise
+        if had_old:
+            shutil.rmtree(old, ignore_errors=True)
+
+    def _register_backup(self, filename, backup_type, instance_name, world_name="", auto=False):
         with self._lock:
             idx = self._read_json(self._backups_index_path, {})
             if not isinstance(idx, dict):
@@ -19,6 +52,7 @@ class BackupsMixin:
                 "instance": instance_name,
                 "world": world_name,
                 "created_at": int(time.time()),
+                "auto": auto,
             }
             self._write_json(self._backups_index_path, idx)
 
@@ -83,9 +117,46 @@ class BackupsMixin:
                 "world": meta.get("world", ""),
                 "size_bytes": sz,
                 "created_at": mt,
+                "auto": bool(meta.get("auto")),
             })
         items.sort(key=lambda x: x["created_at"], reverse=True)
         return items
+
+    def _auto_backup_worlds(self, name, since):
+        saves = os.path.join(self._instance_path(name), "saves")
+        if not os.path.isdir(saves):
+            return
+        os.makedirs(self._backups_dir, exist_ok=True)
+        for fn in os.listdir(self._backups_dir):
+            if fn.startswith(f"{name}_") and fn.endswith("_auto.zip.part"):
+                os.remove(os.path.join(self._backups_dir, fn))
+        for world in sorted(os.listdir(saves)):
+            wp = os.path.join(saves, world)
+            level = os.path.join(wp, "level.dat")
+            if not os.path.isfile(level) or os.path.getmtime(level) < since:
+                continue
+
+            def files():
+                for r, _, fs in os.walk(wp):
+                    for f in fs:
+                        if name in self._launching or name in self._running_procs:
+                            raise InterruptedError
+                        yield os.path.join(r, f)
+
+            fn = f"{name}_{world}_{time.strftime('%Y%m%d_%H%M%S')}_auto.zip"
+            try:
+                if shutil.disk_usage(self._backups_dir).free < self._dir_size(wp) + AUTO_BACKUP_FREE_BYTES:
+                    raise OSError("not enough free disk space")
+                self._zip_files(os.path.join(self._backups_dir, fn), saves, files())
+                self._register_backup(fn, "world", name, world, auto=True)
+                autos = [b for b in self.list_backups(name) if b["auto"] and b["world"] == world]
+                for old in autos[AUTO_BACKUPS_KEPT:]:
+                    self.delete_backup(old["filename"])
+            except InterruptedError:
+                self._log_event("INFO", f"Automatic backup of '{world}' skipped: the game was started again")
+                return
+            except Exception as e:
+                self._finish_task(self._create_task(f"Automatic backup of {world}"), error=str(e))
 
     def delete_backup(self, filename):
         bn = os.path.basename(str(filename or ""))
@@ -121,19 +192,12 @@ class BackupsMixin:
                 folders = ["mods", "config", "resourcepacks", "shaderpacks", "datapacks", "defaultconfigs"]
                 if include_worlds:
                     folders.append("saves")
-                with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as z:
-                    for item in ["config.json", "options.txt", "servers.dat", "icon.png"]:
-                        fp = os.path.join(inst_dir, item)
-                        if os.path.isfile(fp):
-                            z.write(fp, item)
-                    for folder in folders:
-                        fp = os.path.join(inst_dir, folder)
-                        if os.path.isdir(fp):
-                            for r, _, fs in os.walk(fp):
-                                for f_name in fs:
-                                    full = os.path.join(r, f_name)
-                                    rel = os.path.relpath(full, inst_dir)
-                                    z.write(full, rel)
+                files = [os.path.join(inst_dir, item) for item in ["config.json", "options.txt", "servers.dat", "icon.png"]]
+                files = [fp for fp in files if os.path.isfile(fp)]
+                for folder in folders:
+                    for r, _, fs in os.walk(os.path.join(inst_dir, folder)):
+                        files.extend(os.path.join(r, f_name) for f_name in fs)
+                self._zip_files(out_zip, inst_dir, files)
                 self._register_backup(fn, "instance", name, "")
                 self._finish_task(tid)
             except Exception as e:
@@ -191,9 +255,7 @@ class BackupsMixin:
                     self._update_task(tid, status=f"Restoring world {world_name}...", progress=65)
                     dst_w = self._safe_subpath(inst_dir, os.path.join("saves", self._safe_name(world_name) or "World"))
                     os.makedirs(os.path.dirname(dst_w), exist_ok=True)
-                    if os.path.isdir(dst_w):
-                        shutil.rmtree(dst_w)
-                    shutil.copytree(world_src, dst_w)
+                    self._replace_dir(world_src, dst_w)
                 else:
                     self._update_task(tid, status=f"Restoring {inst_name}...", progress=65)
                     for item in ["config.json", "options.txt", "servers.dat", "icon.png"]:
@@ -203,10 +265,7 @@ class BackupsMixin:
                     for folder in ["mods", "config", "resourcepacks", "shaderpacks", "datapacks", "defaultconfigs", "saves"]:
                         sp = os.path.join(ext_dir, folder)
                         if os.path.isdir(sp):
-                            dp = os.path.join(inst_dir, folder)
-                            if os.path.isdir(dp):
-                                shutil.rmtree(dp)
-                            shutil.copytree(sp, dp)
+                            self._replace_dir(sp, os.path.join(inst_dir, folder))
                 self._finish_task(tid)
             except Exception as e:
                 self._finish_task(tid, error=str(e))

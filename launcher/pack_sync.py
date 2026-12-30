@@ -142,7 +142,7 @@ class PackSyncMixin:
             except ss.SharedError as e:
                 self._finish_task(tid, error=str(e))
             except Exception as e:
-                app_log.get().warning("Pack sync task failed: %s", label, exc_info=True)
+                app_log.log.warning("Pack sync task failed: %s", label, exc_info=True)
                 self._finish_task(tid, error=str(e))
             finally:
                 with self._lock:

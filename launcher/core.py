@@ -1,5 +1,6 @@
 import json
 import os
+import threading
 import time
 import uuid
 
@@ -7,6 +8,12 @@ import app_log
 from app_log import swallowed as log_swallowed
 
 from .constants import DEFAULT_SETTINGS, LauncherFolder
+
+_JSON_LOCK = threading.RLock()
+
+
+class TaskCancelled(Exception):
+    pass
 
 
 class CoreMixin:
@@ -102,7 +109,7 @@ class CoreMixin:
         self._window = window
 
     def _safe_name(self, name):
-        clean = "".join(c for c in str(name) if c not in '<>:"/\\|?*').strip()
+        clean = "".join(c for c in str(name) if c not in '<>:"/\\|?*').strip().rstrip(". ")
         return clean
 
     def _instance_path(self, name):
@@ -126,18 +133,38 @@ class CoreMixin:
     def _read_json(self, path, default=None):
         if not os.path.exists(path):
             return default if default is not None else {}
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            return default if default is not None else {}
+        for _ in range(10):
+            try:
+                with _JSON_LOCK, open(path, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            except PermissionError:
+                time.sleep(0.05)
+            except Exception:
+                break
+        return default if default is not None else {}
 
     def _write_json(self, path, data):
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=4)
+        tmp_path = f"{path}.{uuid.uuid4().hex[:8]}.tmp"
+        try:
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=4)
+                f.flush()
+                os.fsync(f.fileno())
+            for attempt in range(10):
+                try:
+                    with _JSON_LOCK:
+                        os.replace(tmp_path, path)
+                    break
+                except PermissionError:
+                    if attempt == 9:
+                        raise
+                    time.sleep(0.05)
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
 
-    def _create_task(self, name):
+    def _create_task(self, name, cancellable=False):
         tid = uuid.uuid4().hex[:8]
         with self._lock:
             self._tasks[tid] = {
@@ -150,26 +177,43 @@ class CoreMixin:
                 "done": False,
                 "error": None,
                 "finished_at": None,
+                "cancellable": cancellable,
+                "cancelled": False,
+                "missing": [],
             }
         return tid
 
     def _update_task(self, tid, **kwargs):
         with self._lock:
             if tid in self._tasks:
+                if self._tasks[tid]["cancelled"] and not self._tasks[tid]["done"]:
+                    raise TaskCancelled("Cancelled")
                 self._tasks[tid].update(kwargs)
+
+    def cancel_task(self, tid):
+        with self._lock:
+            t = self._tasks.get(tid)
+            if not t or t["done"] or not t["cancellable"]:
+                return {"ok": False, "error": "This task can't be cancelled"}
+            t.update(cancelled=True, cancellable=False, status="Cancelling...", speed="")
+        return {"ok": True}
 
     def _finish_task(self, tid, error=None):
         tname = tid
         with self._lock:
             if tid in self._tasks:
                 tname = self._tasks[tid].get("name") or tid
+                if error and self._tasks[tid]["cancelled"]:
+                    error = "Cancelled"
                 self._tasks[tid]["done"] = True
                 self._tasks[tid]["error"] = error
                 self._tasks[tid]["finished_at"] = time.time()
                 if not error:
                     self._tasks[tid]["status"] = "Completed"
                     self._tasks[tid]["progress"] = self._tasks[tid]["max"] or 100
-        if error:
+        if error == "Cancelled":
+            self._log_event("INFO", f"Task '{tname}' cancelled by the user")
+        elif error:
             self._log_event("ERROR", f"Task '{tname}' failed: {error}")
 
     def _make_mll_callback(self, tid):
@@ -257,20 +301,21 @@ class CoreMixin:
 
     def save_settings(self, patch):
         removed = {"discord_client_id", "discord_large_image", "pre_launch", "wrapper", "post_exit"}
-        current = self.get_settings()
-        if isinstance(patch, dict):
-            for k, v in patch.items():
-                if k in removed:
-                    continue
-                if k == "java_paths" and isinstance(v, dict):
-                    merged = dict(current.get("java_paths", {}))
-                    merged.update(v)
-                    current["java_paths"] = merged
-                else:
-                    current[k] = v
-        for rk in removed:
-            current.pop(rk, None)
-        self._write_json(self._settings_path, current)
+        with _JSON_LOCK:
+            current = self.get_settings()
+            if isinstance(patch, dict):
+                for k, v in patch.items():
+                    if k in removed:
+                        continue
+                    if k == "java_paths" and isinstance(v, dict):
+                        merged = dict(current.get("java_paths", {}))
+                        merged.update(v)
+                        current["java_paths"] = merged
+                    else:
+                        current[k] = v
+            for rk in removed:
+                current.pop(rk, None)
+            self._write_json(self._settings_path, current)
         if current.get("app_dir") and os.path.isdir(current["app_dir"]):
             self._app_dir = current["app_dir"]
             self._ensure_dirs()

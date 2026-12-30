@@ -1,6 +1,8 @@
 import json
 import os
+import shutil
 import threading
+import time
 
 import requests
 
@@ -128,10 +130,13 @@ class UpdatesMixin:
         if not todo:
             return {"ok": False, "error": "Nothing to update"}
 
-        tid = self._create_task(f"Update {len(todo)} items: {name}")
+        tid = self._create_task(f"Update {len(todo)} items: {name}", cancellable=True)
 
         def worker():
             failed = []
+            undo = []
+            undo_dir = self._undo_dir(inst_dir)
+            stage = os.path.join(self._temp_dir, f"update_{tid}")
             try:
                 versions = self._modrinth_versions_by_id(sorted({t[2] for t in todo}))
                 meta = self._read_content_meta(inst_dir)
@@ -146,19 +151,28 @@ class UpdatesMixin:
                     was_disabled = old_fn.endswith(".disabled")
                     new_fn = os.path.basename(vfile["filename"]) + (".disabled" if was_disabled else "")
                     dest = os.path.join(inst_dir, folder, new_fn)
-                    try:
-                        self._download_url_with_retries(vfile["url"], dest, retries=2, expected_hashes=vfile.get("hashes"))
-                    except Exception:
-                        log_swallowed(f"Update download failed for {old_fn}", expected=False)
-                        failed.append(old_fn)
-                        continue
-                    if new_fn != old_fn:
-                        try:
-                            os.remove(os.path.join(inst_dir, folder, old_fn))
-                        except OSError:
-                            log_swallowed(f"Could not remove old file {old_fn}", expected=False)
                     old_key = old_fn[:-9] if was_disabled else old_fn
                     old_meta = meta.get(old_key) or {}
+                    old_path = os.path.join(inst_dir, folder, old_fn)
+                    saved = os.path.join(undo_dir, folder, old_fn)
+                    staged = os.path.join(stage, new_fn)
+                    try:
+                        self._download_url_with_retries(vfile["url"], staged, retries=2, expected_hashes=vfile.get("hashes"))
+                        if not undo and os.path.isdir(undo_dir):
+                            shutil.rmtree(undo_dir)
+                        os.makedirs(os.path.dirname(saved), exist_ok=True)
+                        undo.append({"folder": folder, "old": old_fn, "new": new_fn, "meta": old_meta})
+                        self._write_json(os.path.join(undo_dir, "undo.json"), {"time": int(time.time()), "items": undo})
+                        os.replace(old_path, saved)
+                        try:
+                            shutil.move(staged, dest)
+                        except Exception:
+                            os.replace(saved, old_path)
+                            raise
+                    except Exception:
+                        log_swallowed(f"Update failed for {old_fn}", expected=False)
+                        failed.append(old_fn)
+                        continue
                     ctype = {"mods": "mod", "resourcepacks": "resourcepack", "shaderpacks": "shader"}[folder]
                     self._record_content_meta(inst_dir, new_fn, project_id=ver.get("project_id") or old_meta.get("project_id", ""),
                                               slug=old_meta.get("slug", ""), title=old_meta.get("title", ""), ctype=ctype)
@@ -173,6 +187,52 @@ class UpdatesMixin:
                     self._finish_task(tid)
             except Exception as e:
                 self._finish_task(tid, error=str(e))
+            finally:
+                shutil.rmtree(stage, ignore_errors=True)
 
         threading.Thread(target=worker, daemon=True).start()
         return {"ok": True, "task_id": tid}
+
+    def _undo_dir(self, inst_dir):
+        return os.path.join(inst_dir, ".update_undo")
+
+    def _undo_items(self, inst_dir):
+        undo_dir = self._undo_dir(inst_dir)
+        data = self._read_json(os.path.join(undo_dir, "undo.json"), {})
+        return [i for i in data.get("items") or [] if os.path.isfile(os.path.join(undo_dir, i["folder"], i["old"]))]
+
+    def get_update_undo(self, name):
+        return {"ok": True, "count": len(self._undo_items(self._instance_path(name)))}
+
+    def undo_content_updates(self, name):
+        inst_dir = self._instance_path(name)
+        if name in self.get_running_instances():
+            return {"ok": False, "error": "Close the game before changing its mods"}
+        undo_dir = self._undo_dir(inst_dir)
+        restored, skipped, failed = 0, [], []
+        for it in self._undo_items(inst_dir):
+            folder = os.path.join(inst_dir, it["folder"])
+            base = it["new"].removesuffix(".disabled")
+            current = [p for p in (os.path.join(folder, base), os.path.join(folder, base + ".disabled")) if os.path.isfile(p)]
+            if not current:
+                skipped.append(base)
+                continue
+            try:
+                for p in current:
+                    os.remove(p)
+                os.replace(os.path.join(undo_dir, it["folder"], it["old"]), os.path.join(folder, it["old"]))
+            except OSError:
+                log_swallowed(f"Could not undo the update of {it['old']}", expected=False)
+                failed.append(it["old"])
+                continue
+            with self._lock:
+                meta = self._read_content_meta(inst_dir)
+                meta.pop(base, None)
+                if it.get("meta"):
+                    meta[it["old"].removesuffix(".disabled")] = it["meta"]
+                self._write_json(self._content_meta_path(inst_dir), meta)
+            restored += 1
+        if failed:
+            return {"ok": False, "error": f"{len(failed)} could not be restored: {', '.join(failed[:5])}"}
+        shutil.rmtree(undo_dir, ignore_errors=True)
+        return {"ok": True, "restored": restored, "skipped": skipped}

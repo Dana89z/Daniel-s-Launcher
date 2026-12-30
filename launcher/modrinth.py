@@ -76,7 +76,7 @@ class ModrinthMixin:
                 inst_name = f"{base_name} {idx}"
                 idx += 1
 
-            tid = self._create_task(f"Modpack: {inst_name}")
+            tid = self._create_task(f"Modpack: {inst_name}", cancellable=True)
 
             def worker():
                 inst_dir = self._instance_path(inst_name)
@@ -174,7 +174,7 @@ class ModrinthMixin:
             return {"ok": False, "error": "Instance not found"}
 
         label = project_title or project_id
-        tid = self._create_task(f"{label} -> {target_instance}")
+        tid = self._create_task(f"{label} -> {target_instance}", cancellable=True)
 
         def _download_version_file(v_obj, proj_id, proj_slug, proj_title, ctype, target_folder, inst_path, progress_base=20, progress_span=78):
             files = v_obj.get("files") or []
@@ -234,6 +234,18 @@ class ModrinthMixin:
                 ctype=ctype,
             )
             return target_file["filename"]
+
+        def _remove_other_versions(inst_path, keep_fn, ids):
+            for fname, info in self._read_content_meta(inst_path).items():
+                if (info or {}).get("type") != "mod" or info.get("project_id") not in ids:
+                    continue
+                for old in [fname + ".disabled"] + ([fname] if fname != keep_fn else []):
+                    old_p = os.path.join(inst_path, "mods", os.path.basename(old))
+                    if os.path.isfile(old_p):
+                        try:
+                            os.remove(old_p)
+                        except OSError:
+                            log_swallowed(f"Could not remove old version {old}", expected=False)
 
         def _get_installed_project_ids(inst_path):
             meta = self._read_content_meta(inst_path)
@@ -309,9 +321,10 @@ class ModrinthMixin:
                 if not main_ver:
                     raise ValueError(f"No compatible version found for {loader} {mc_ver}")
 
-                _download_version_file(main_ver, project_id, project_slug, project_title or "", project_type, target_folder, inst_path, progress_base=15, progress_span=55)
+                main_fn = _download_version_file(main_ver, project_id, project_slug, project_title or "", project_type, target_folder, inst_path, progress_base=15, progress_span=55)
 
                 if project_type == "mod":
+                    _remove_other_versions(inst_path, main_fn, {project_id, main_ver.get("project_id")} - {None, ""})
                     active_ids, disabled_map = _get_installed_project_ids(inst_path)
                     visited = {project_id} | active_ids
                     queue = [

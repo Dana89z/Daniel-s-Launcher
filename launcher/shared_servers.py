@@ -589,8 +589,8 @@ class SharedServers:
             return st
         return self._mutate_state(rec, fn)
 
-    def _task(self, name, fn, busy_key=None):
-        tid = self.api._create_task(name)
+    def _task(self, name, fn, busy_key=None, cancellable=False):
+        tid = self.api._create_task(name, cancellable=cancellable)
         if busy_key:
             with self._lock:
                 if self._busy.get(busy_key):
@@ -605,7 +605,7 @@ class SharedServers:
             except SharedError as e:
                 self.api._finish_task(tid, error=str(e))
             except Exception as e:
-                app_log.get().warning("Shared server task failed: %s", name, exc_info=True)
+                app_log.log.warning("Shared server task failed: %s", name, exc_info=True)
                 self.api._finish_task(tid, error=str(e))
             finally:
                 if busy_key:
@@ -1380,7 +1380,7 @@ class SharedServers:
             requested = bool(s and s.get("stop_requested"))
             was_online = bool(s and s.get("status") in ("online", "saving"))
         if not requested and proc.returncode not in (0, None):
-            app_log.get().warning("Shared server exited with code %s. Last lines:\n%s", proc.returncode, "\n".join(list(tail)[-15:]))
+            app_log.log.warning("Shared server exited with code %s. Last lines:\n%s", proc.returncode, "\n".join(list(tail)[-15:]))
         if was_online and not requested:
             self._finish_session(rec, crashed=True)
 
@@ -1521,7 +1521,7 @@ class SharedServers:
             except Exception:
                 log_swallowed("Could not mark shared world as pending", expected=False)
             self._set_session(status="pending", error=str(e), finishing=False)
-            app_log.get().warning("Shared world upload failed; kept hidden for retry", exc_info=True)
+            app_log.log.warning("Shared world upload failed; kept hidden for retry", exc_info=True)
             self._world_lock.release()
             raise SharedError("Could not upload the world to Discord. It stays saved; it will be uploaded when you press Retry or restart the launcher.")
         self._world_lock.release()
@@ -1659,7 +1659,7 @@ class SharedServers:
                 self.api._write_json(cfg_p, cfg)
                 os.replace(new_dir, self.api._instance_path(final))
                 self._update_record(rec["id"], client_instance=final, client_ver=int(st.get("cv") or 0))
-                self.api._update_task(tid, status="Ready", progress=100, result_path=final)
+                self.api._update_task(tid, status="Ready", progress=100, result_path=final, instance=final)
             except Exception:
                 if os.path.isdir(new_dir):
                     _force_rmtree(new_dir)
@@ -1670,7 +1670,7 @@ class SharedServers:
                 except OSError:
                     pass
 
-        res = self._task(f"Install modpack: {rec['name']}", job, busy_key=f"play:{server_id}")
+        res = self._task(f"Install modpack: {rec['name']}", job, busy_key=f"play:{server_id}", cancellable=True)
         if res.get("ok"):
             res.update({"installing": True, "address": address, "name": rec["name"]})
         return res

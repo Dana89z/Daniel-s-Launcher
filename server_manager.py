@@ -1289,6 +1289,8 @@ class ServerManager:
                     self._srv_log(name, f"[Launcher] Daily restart ({auto['restart_at']}).")
                     self._stdin(proc, "say Daily restart in 1 minute")
                     time.sleep(60)
+                    if proc.poll() is not None:
+                        return
                     with self.api._lock:
                         self._srv_restart.add(name)
                     self._stdin(proc, "stop")
@@ -1550,9 +1552,7 @@ class ServerManager:
         def worker():
             try:
                 self.api._update_task(tid, status=f"Copying {world_name}...", progress=30)
-                if os.path.isdir(dst_w):
-                    shutil.rmtree(dst_w)
-                shutil.copytree(src_w, dst_w)
+                self.api._replace_dir(src_w, dst_w)
                 self.api._finish_task(tid)
             except Exception as e:
                 self.api._finish_task(tid, error=str(e))

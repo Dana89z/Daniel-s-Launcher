@@ -1,5 +1,6 @@
 import gzip
 import os
+import shutil
 import struct
 
 from app_log import swallowed as log_swallowed
@@ -59,7 +60,9 @@ class _Reader:
 
     def string(self):
         length = self.u16()
-        return self.read(length).decode("utf-8", errors="replace")
+        raw = self.read(length).replace(b"\xc0\x80", b"\x00")
+        text = raw.decode("utf-8", errors="surrogatepass")
+        return text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
 
     def payload(self, tag_id):
         if tag_id == TAG_BYTE:
@@ -103,7 +106,9 @@ class _Reader:
 
 
 def _write_string(buf, text):
-    encoded = str(text or "").encode("utf-8")
+    raw = str(text or "").encode("utf-16-le", "surrogatepass")
+    units = struct.unpack(f"<{len(raw) // 2}H", raw)
+    encoded = "".join(map(chr, units)).encode("utf-8", "surrogatepass").replace(b"\x00", b"\xc0\x80")
     buf.extend(struct.pack(">H", len(encoded)))
     buf.extend(encoded)
 
@@ -171,22 +176,25 @@ def _strip_icon_prefix(icon_val):
     return s
 
 
+def _load_root(path):
+    with open(path, "rb") as f:
+        raw_bytes = f.read()
+    if not raw_bytes:
+        return {}
+    if raw_bytes[:2] == b"\x1f\x8b":
+        raw_bytes = gzip.decompress(raw_bytes)
+    r = _Reader(raw_bytes)
+    if r.u8() != TAG_COMPOUND:
+        raise ValueError("servers.dat root is not a compound")
+    r.string()
+    return r.payload(TAG_COMPOUND)[1]
+
+
 def read_servers_dat(path):
     if not path or not os.path.isfile(path):
         return []
     try:
-        with open(path, "rb") as f:
-            raw_bytes = f.read()
-        if not raw_bytes:
-            return []
-        if raw_bytes[:2] == b"\x1f\x8b":
-            raw_bytes = gzip.decompress(raw_bytes)
-        r = _Reader(raw_bytes)
-        root_type = r.u8()
-        if root_type != TAG_COMPOUND:
-            return []
-        _ = r.string()
-        _, root_compound = r.payload(TAG_COMPOUND)
+        root_compound = _load_root(path)
         servers_tv = root_compound.get("servers")
         if not servers_tv or servers_tv[0] != TAG_LIST:
             return []
@@ -247,6 +255,11 @@ def write_servers_dat(path, entries):
     parent = os.path.dirname(os.path.abspath(path))
     if parent:
         os.makedirs(parent, exist_ok=True)
+    if os.path.isfile(path):
+        try:
+            _load_root(path)
+        except Exception:
+            shutil.copy2(path, path + ".unreadable.bak")
     tmp_path = path + ".tmp"
     with open(tmp_path, "wb") as f:
         f.write(bytes(buf))

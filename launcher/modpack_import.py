@@ -337,6 +337,7 @@ class ModpackImportMixin:
             dl_items.append((dest, urls, sha1, os.path.basename(dest), hashes))
 
         warnings = []
+        missing = []
         total = len(dl_items)
         if total > 0:
             self._update_task(tid, status=f"Downloading 0/{total} modpack files...", progress=22)
@@ -376,6 +377,7 @@ class ModpackImportMixin:
                 if not ok:
                     with done_lock:
                         warnings.append(f"Failed to download {fname} ({urls[0] if urls else 'no URL'})")
+                        missing.append({"name": fname, "url": urls[0] if urls else ""})
                 with done_lock:
                     completed[0] += 1
                     pct = 22 + int((completed[0] / total) * 43)
@@ -389,6 +391,7 @@ class ModpackImportMixin:
                 wf.write("Some modpack files could not be downloaded automatically:\n")
                 for w in warnings:
                     wf.write(f"- {w}\n")
+            self._update_task(tid, missing=missing, instance=os.path.basename(inst_dir))
 
         self._update_task(tid, status=f"Installing {ldr} {mc_v}...", progress=68)
         installed_id, lv_used = self._install_loader_core(ldr, mc_v, lv, tid, allow_loader_fallback=True)
@@ -428,6 +431,7 @@ class ModpackImportMixin:
         mods_dir = os.path.join(inst_dir, "mods")
         os.makedirs(mods_dir, exist_ok=True)
         warnings = []
+        missing = []
         total = len(cf_files)
         if total > 0:
             self._update_task(tid, status=f"Resolving {total} CurseForge mods...", progress=22)
@@ -498,6 +502,7 @@ class ModpackImportMixin:
                 if not ok:
                     with cache_lock:
                         warnings.append(f"CurseForge project {pid} file {fid} ({fname}): https://www.curseforge.com/projects/{pid}/files/{fid}")
+                        missing.append({"name": fname, "url": f"https://www.curseforge.com/projects/{pid}/files/{fid}"})
                 with cache_lock:
                     completed[0] += 1
                     pct = 22 + int((completed[0] / total) * 43)
@@ -511,6 +516,7 @@ class ModpackImportMixin:
                 wf.write("Some CurseForge mods restrict third-party downloads and must be dropped into mods/ manually:\n")
                 for w in warnings:
                     wf.write(f"- {w}\n")
+            self._update_task(tid, missing=missing, instance=os.path.basename(inst_dir))
 
         self._update_task(tid, status=f"Installing {ldr} {mc_v}...", progress=68)
         installed_id, lv_used = self._install_loader_core(ldr, mc_v, lv, tid, allow_loader_fallback=True)
@@ -1104,7 +1110,7 @@ class ModpackImportMixin:
         mc_override = str(payload.get("mc_version") or "").strip()
         ldr_override = str(payload.get("loader") or "").strip().lower()
         lv_override = str(payload.get("loader_version") or "").strip()
-        tid = self._create_task(f"Import Modpack: {name}")
+        tid = self._create_task(f"Import Modpack: {name}", cancellable=True)
 
         def worker():
             try:

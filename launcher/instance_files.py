@@ -109,6 +109,15 @@ class InstanceFilesMixin:
             })
         return worlds
 
+    def _free_world_dir(self, saves_dir, world_name):
+        base = self._safe_name(world_name) or "World"
+        dst = os.path.join(saves_dir, base)
+        idx = 2
+        while os.path.exists(dst):
+            dst = os.path.join(saves_dir, f"{base} ({idx})")
+            idx += 1
+        return dst
+
     def install_world(self, name, source):
         inst_dir = self._instance_path(name)
         if not os.path.isdir(inst_dir):
@@ -121,15 +130,13 @@ class InstanceFilesMixin:
 
         def worker():
             downloaded = None
+            ext_dir = os.path.join(self._temp_dir, f"world_ext_{tid}")
             try:
                 os.makedirs(saves_dir, exist_ok=True)
                 if os.path.isdir(src):
                     self._update_task(tid, status="Copying world folder...", progress=35)
-                    w_name = self._safe_name(os.path.basename(src.rstrip("\\/"))) or "World"
-                    dst = self._safe_subpath(inst_dir, os.path.join("saves", w_name))
-                    if os.path.exists(dst):
-                        shutil.rmtree(dst)
-                    shutil.copytree(src, dst)
+                    dst = self._free_world_dir(saves_dir, os.path.basename(src.rstrip("\\/")))
+                    shutil.copytree(src, dst, ignore=shutil.ignore_patterns("session.lock"))
                     self._finish_task(tid)
                     return
 
@@ -148,19 +155,22 @@ class InstanceFilesMixin:
                     raise ValueError("Invalid world archive or URL")
 
                 self._update_task(tid, status="Extracting world...", progress=65)
-                with zipfile.ZipFile(zip_path, "r") as z:
-                    names = [n.replace("\\", "/").strip("/") for n in z.namelist()]
-                    has_root_level = any(n == "level.dat" for n in names)
-                if has_root_level:
-                    w_name = self._safe_name(os.path.splitext(os.path.basename(zip_path))[0]) or f"World_{tid}"
-                    target_dir = self._safe_subpath(inst_dir, os.path.join("saves", w_name))
-                    self._safe_extract_zip(zip_path, target_dir)
-                else:
-                    self._safe_extract_zip(zip_path, saves_dir)
+                self._safe_extract_zip(zip_path, ext_dir)
+                worlds = []
+                for r, dirs, fs in os.walk(ext_dir):
+                    if "level.dat" in fs:
+                        worlds.append(r)
+                        dirs.clear()
+                if not worlds:
+                    raise ValueError("No Minecraft world (level.dat) found in this archive")
+                for w in worlds:
+                    w_name = os.path.splitext(os.path.basename(zip_path))[0] if w == ext_dir else os.path.basename(w)
+                    shutil.move(w, self._free_world_dir(saves_dir, w_name))
                 self._finish_task(tid)
             except Exception as e:
                 self._finish_task(tid, error=str(e))
             finally:
+                shutil.rmtree(ext_dir, ignore_errors=True)
                 if downloaded and os.path.exists(downloaded):
                     try:
                         os.remove(downloaded)
@@ -194,12 +204,8 @@ class InstanceFilesMixin:
         def worker():
             try:
                 self._update_task(tid, status=f"Zipping {world_name}...", progress=30)
-                with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-                    for r, _, fs in os.walk(wp):
-                        for fn in fs:
-                            full = os.path.join(r, fn)
-                            rel = os.path.relpath(full, os.path.dirname(wp))
-                            z.write(full, rel)
+                files = [os.path.join(r, fn) for r, _, fs in os.walk(wp) for fn in fs]
+                self._zip_files(out, os.path.dirname(wp), files)
                 self._register_backup(os.path.basename(out), "world", name, world_name)
                 self._finish_task(tid)
             except Exception as e:

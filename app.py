@@ -1,6 +1,9 @@
 import os
 import sys
 import webview #type: ignore
+import app_log
+from launcher.constants import LauncherFolder
+from update_screen import run_with_screen
 from updater import check_and_apply_update
 from backend import LauncherAPI
 
@@ -11,7 +14,8 @@ except ImportError:
     bottle = None
     ui_bundle = None
 
-check_and_apply_update()
+app_log.configure(os.path.join(LauncherFolder, "logs"))
+check_and_apply_update(run_with_screen)
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 APP_ICON = os.path.join(APP_DIR, "app.ico")

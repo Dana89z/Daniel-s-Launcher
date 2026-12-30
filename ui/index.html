@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="modrinth-dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Daniel's Launcher</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="ambient-bg">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="brand-home" class="brand-mark" type="button" title="Daniel's Launcher - Home">
+          <svg viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M14 2.5L24 8.25V19.75L14 25.5L4 19.75V8.25L14 2.5Z" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M14 2.5V14M14 14L24 8.25M14 14L4 8.25" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+            <path d="M14 14V25.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            <circle cx="14" cy="14" r="2.6" fill="currentColor"/>
+          </svg>
+          <span>Daniel's Launcher</span>
+        </button>
+        <div class="nav-arrows">
+          <button id="btn-back" class="icon-circle-btn" title="Back">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"></polyline></svg>
+          </button>
+          <button id="btn-fwd" class="icon-circle-btn" title="Forward">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"></polyline></svg>
+          </button>
+        </div>
+        <div id="breadcrumb" class="breadcrumb">Home</div>
+      </div>
+
+      <div class="drag-spacer pywebview-drag-region"></div>
+
+      <div class="topbar-right">
+        <button id="easy-toggle" class="easy-toggle" type="button" role="switch" aria-checked="false" title="Big buttons, only the essentials">
+          <span class="easy-toggle-track"><span class="easy-toggle-thumb"></span></span>
+          <span class="easy-toggle-label">Easy mode</span>
+        </button>
+        <button id="task-pill" class="task-pill hidden" type="button" title="View active downloads">
+          <div class="spinner"></div>
+          <span id="task-pill-text">Downloading...</span>
+          <span id="task-pill-count" class="task-badge">1</span>
+        </button>
+        <button id="running-pill" class="status-pill" type="button">
+          <span class="dot"></span>
+          <span>No instances running</span>
+        </button>
+        <div class="win-controls">
+          <button id="win-min" class="win-btn" title="Minimize">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+          </button>
+          <button id="win-max" class="win-btn" title="Maximize">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>
+          </button>
+          <button id="win-close" class="win-btn close" title="Close">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <div id="tasks-popover" class="tasks-popover hidden"></div>
+    <div id="running-popover" class="tasks-popover hidden"></div>
+
+    <div class="main-layout">
+      <aside class="rail">
+        <div class="rail-scroll">
+          <button class="rail-btn active" data-nav="home" title="Home">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+          </button>
+          <button class="rail-btn" data-nav="discover" title="Discover">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon></svg>
+          </button>
+          <button class="rail-btn" data-nav="library" title="Library">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg>
+          </button>
+          <button class="rail-btn" data-nav="host-servers" title="Create & Host Servers">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2"></rect><rect x="2" y="14" width="12" height="8" rx="2"></rect><line x1="6" y1="6" x2="6.01" y2="6"></line><line x1="6" y1="18" x2="6.01" y2="18"></line><line x1="19" y1="15" x2="19" y2="21"></line><line x1="16" y1="18" x2="22" y2="18"></line></svg>
+          </button>
+          <button class="rail-btn" data-nav="shared" title="Shared servers">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"></circle><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"></path><circle cx="17.5" cy="9" r="2.5"></circle><path d="M16 14.2c3.2-.4 5.5 1.7 5.5 5.3"></path></svg>
+          </button>
+          <button class="rail-btn" data-nav="modpacks" title="Modpacks Export / Import">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>
+          </button>
+          <button class="rail-btn" data-nav="servers" title="Saved Servers">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="8" rx="2"></rect><rect x="2" y="13" width="20" height="8" rx="2"></rect><line x1="6" y1="7" x2="6.01" y2="7"></line><line x1="6" y1="17" x2="6.01" y2="17"></line></svg>
+          </button>
+          <button class="rail-btn" data-nav="screenshots" title="Screenshots">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+          </button>
+
+          <div class="rail-divider"></div>
+          <div id="rail-instances" style="display:flex;flex-direction:column;align-items:center;gap:6px;"></div>
+
+          <button id="btn-rail-create" class="rail-btn" title="Create instance (N)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+          </button>
+        </div>
+
+        <div class="rail-bottom">
+          <button id="btn-rail-settings" class="rail-btn" title="App Settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+          </button>
+          <button id="btn-rail-profile" class="rail-btn" title="Player Profile" style="color:var(--accent);">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+          </button>
+        </div>
+      </aside>
+
+      <main id="content-stage" class="content-stage"></main>
+
+      <aside id="right-sidebar" class="right-sidebar"></aside>
+    </div>
+
+    <footer class="statusbar">
+      <span id="sb-version" class="sb-version">Daniel's Launcher</span>
+      <span class="sb-spacer"></span>
+      <span id="sb-player" class="sb-item"></span>
+    </footer>
+  </div>
+
+  <div id="modal-root" class="modal-backdrop hidden"></div>
+  <div id="dialog-root" class="modal-backdrop dialog-layer hidden"></div>
+  <div id="context-menu" class="context-menu hidden"></div>
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="server_ui.js"></script>
+  <script src="shared_ui.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
